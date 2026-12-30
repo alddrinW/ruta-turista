@@ -1,0 +1,280 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  MERCHANT
+  TOURIST
+}
+
+enum PlaceCategory {
+  RESTAURANT
+  HOTEL
+  CAFE
+  ARTISAN
+  THEATER
+  PHARMACY
+  HYDRATION
+  LANDMARK
+  TRANSPORT
+}
+
+enum MembershipStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum CouponStatus {
+  ACTIVE
+  REDEEMED
+  EXPIRED
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  phone        String?
+  avatarUrl    String?
+  role         UserRole @default(TOURIST)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  places           Place[]        @relation("MerchantPlaces")
+  memberships      Membership[]
+  coupons          CouponQR[]     @relation("TouristCoupons")
+  redeemedCoupons  CouponQR[]     @relation("MerchantRedeemed")
+  bookings         HotelBooking[]
+  reviews          PlaceReview[]
+}
+
+model Season {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  name        String
+  subtitle    String
+  description String
+  startDate   DateTime
+  endDate     DateTime
+  isActive    Boolean  @default(true)
+  accentColor String   @default("#2563EB")
+  createdAt   DateTime @default(now())
+
+  routes Route[]
+  places Place[]
+}
+
+model Route {
+  id               String   @id @default(uuid())
+  seasonId         String
+  name             String
+  description      String
+  totalDistanceKm  Float
+  estimatedMinutes Int
+  difficulty       String
+  polyline         Json
+  createdAt        DateTime @default(now())
+
+  season   Season         @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  segments RouteSegment[]
+}
+
+model RouteSegment {
+  id               String  @id @default(uuid())
+  routeId          String
+  order            Int
+  name             String
+  dateLabel        String
+  originName       String
+  destinationName  String
+  distanceKm       Float
+  estimatedMinutes Int
+  transportMode    String  @default("WALKING")
+  costUsd          Float   @default(0)
+  polyline         Json
+  highlights       String
+
+  route Route @relation(fields: [routeId], references: [id], onDelete: Cascade)
+}
+
+model Category {
+  id        String   @id @default(uuid())
+  slug      String   @unique
+  name      String
+  iconName  String   @default("map-pin")
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  places Place[]
+}
+
+model Place {
+  id                String        @id @default(uuid())
+  ownerId           String
+  seasonId          String?
+  categoryId        String?
+  name              String
+  slug              String        @unique
+  category          String
+  locality          String
+  description       String
+  address           String
+  latitude          Float
+  longitude         Float
+  phone             String?
+  openHours         String
+  isOpenNow         Boolean       @default(true)
+  rating            Float         @default(4.5)
+  reviewCount       Int           @default(0)
+  coverImageUrl     String
+  galleryUrls       Json
+  isPartner         Boolean       @default(true)
+  memberDiscountPct Int           @default(10)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  owner        User           @relation("MerchantPlaces", fields: [ownerId], references: [id])
+  season       Season?        @relation(fields: [seasonId], references: [id])
+  categoryRef  Category?      @relation(fields: [categoryId], references: [id])
+  promotions   Promotion[]
+  rooms        HotelRoom[]
+  bookings     HotelBooking[]
+  coupons      CouponQR[]
+  reviews      PlaceReview[]
+}
+
+model PlaceReview {
+  id        String   @id @default(uuid())
+  placeId   String
+  userId    String
+  rating    Int
+  comment   String
+  createdAt DateTime @default(now())
+
+  place Place @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Promotion {
+  id             String   @id @default(uuid())
+  placeId        String
+  title          String
+  description    String
+  discountPct    Int
+  discountLabel  String
+  terms          String
+  validFrom      DateTime
+  validUntil     DateTime
+  isActive       Boolean  @default(true)
+  maxRedemptions Int      @default(200)
+  createdAt      DateTime @default(now())
+
+  place   Place      @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  coupons CouponQR[]
+}
+
+model MembershipPlan {
+  id           String   @id @default(uuid())
+  slug         String   @unique
+  name         String
+  description  String
+  priceUsd     Float
+  durationDays Int
+  benefits     Json
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  memberships Membership[]
+}
+
+model Membership {
+  id            String           @id @default(uuid())
+  userId        String
+  planId        String
+  status        MembershipStatus @default(ACTIVE)
+  passCode      String           @unique
+  purchasedAt   DateTime         @default(now())
+  expiresAt     DateTime
+  paymentRef    String
+  amountPaidUsd Float
+
+  user User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan MembershipPlan @relation(fields: [planId], references: [id])
+}
+
+model CouponQR {
+  id           String       @id @default(uuid())
+  code         String       @unique
+  userId       String
+  promotionId  String
+  placeId      String
+  status       CouponStatus @default(ACTIVE)
+  qrPayload    String
+  expiresAt    DateTime
+  redeemedAt   DateTime?
+  redeemedById String?
+  createdAt    DateTime     @default(now())
+
+  user       User      @relation("TouristCoupons", fields: [userId], references: [id], onDelete: Cascade)
+  promotion  Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  place      Place     @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  redeemedBy User?     @relation("MerchantRedeemed", fields: [redeemedById], references: [id])
+}
+
+model HotelRoom {
+  id             String   @id @default(uuid())
+  placeId        String
+  name           String
+  description    String
+  capacity       Int
+  basePriceUsd   Float
+  memberPriceUsd Float
+  totalRooms     Int
+  amenities      Json
+  imageUrl       String
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  place    Place          @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  bookings HotelBooking[]
+}
+
+model HotelBooking {
+  id                 String        @id @default(uuid())
+  bookingCode        String        @unique
+  userId             String
+  placeId            String
+  roomId             String
+  checkIn            DateTime
+  checkOut           DateTime
+  guests             Int
+  nights             Int
+  unitPriceUsd       Float
+  discountAppliedUsd Float         @default(0)
+  totalUsd           Float
+  status             BookingStatus @default(CONFIRMED)
+  notes              String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  user  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  place Place     @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  room  HotelRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+}
